@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Prompter">
+<meta name="theme-color" content="#000000">
+<title>Teleprompter</title>
+<style>
+:root{--op:.45;--fs:34px;--h:36;--top:env(safe-area-inset-top);--bot:env(safe-area-inset-bottom);--red:#ff3b30;--yel:#ffd84a}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;color:#fff;font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+[hidden]{display:none!important}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);background:#111}
+
+/* caixa do texto, colada no topo (perto da lente) */
+#box{position:fixed;left:10px;right:10px;top:calc(var(--top) + 8px);height:calc(var(--h) * 1vh);border-radius:20px;background:rgba(0,0,0,var(--op));overflow:hidden}
+#scroll{position:absolute;inset:0;overflow-y:scroll;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 12%,#000 82%,transparent);mask-image:linear-gradient(transparent,#000 12%,#000 82%,transparent)}
+#scroll::-webkit-scrollbar{display:none}
+#txt{padding:calc(var(--h) * .3vh - var(--fs) * .64) 7% calc(var(--h) * 1vh);font-size:var(--fs);line-height:1.28;font-weight:650;text-align:center;white-space:pre-wrap;overflow-wrap:break-word;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+#mark{position:absolute;left:0;top:30%;border:9px solid transparent;border-left:12px solid var(--yel);border-right:0;transform:translateY(-50%);pointer-events:none}
+#hint{position:absolute;right:10px;bottom:8px;font-size:13px;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:999px;pointer-events:none}
+
+/* barra de baixo */
+#bar{position:fixed;left:0;right:0;bottom:0;padding:14px 14px calc(var(--bot) + 14px);display:flex;align-items:center;justify-content:space-between;gap:8px;background:linear-gradient(transparent,rgba(0,0,0,.55))}
+.grp{display:flex;align-items:center;gap:8px;flex:1}
+.grp.r{justify-content:flex-end}
+button{font:inherit;color:#fff;background:rgba(28,28,30,.72);border:0;border-radius:999px;min-width:46px;height:46px;padding:0 14px;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);display:inline-grid;place-items:center;cursor:pointer}
+button:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
+button svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+button.ic{padding:0;width:46px}
+#spd{min-width:30px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+#rec{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:transparent;padding:0;flex:none}
+#rec i{width:58px;height:58px;border-radius:50%;background:var(--red);transition:all .2s}
+#rec.on i{width:28px;height:28px;border-radius:7px}
+#rec:disabled{opacity:.5}
+#time{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--bot) + 104px);background:var(--red);padding:4px 12px;border-radius:999px;font-weight:600;font-variant-numeric:tabular-nums}
+#count{position:fixed;inset:0;display:grid;place-items:center;font-size:140px;font-weight:700;text-shadow:0 4px 30px rgba(0,0,0,.6);pointer-events:none}
+
+/* folhas */
+.sheet{position:fixed;left:0;right:0;bottom:0;background:rgba(20,20,22,.96);border-radius:22px 22px 0 0;padding:18px 18px calc(var(--bot) + 18px);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);max-height:92dvh;overflow-y:auto}
+.sheet{z-index:5}
+.sheet.full{top:0;max-height:none;background:#141416;border-radius:0;padding-top:calc(var(--top) + 14px);display:flex;flex-direction:column}
+.head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:10px}
+.head h2{font-size:20px}
+.pri{background:#fff;color:#000;font-weight:600}
+textarea{flex:1;width:100%;resize:none;background:#000;color:#fff;border:1px solid #333;border-radius:14px;padding:14px;font:17px/1.5 inherit;font-family:inherit;-webkit-user-select:text;user-select:text}
+.note{color:#aaa;font-size:14px;margin-top:10px}
+.row{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.2em;align-items:center;gap:10px;min-height:48px}
+.row output{text-align:right;color:#ccc;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--yel);height:32px}
+select{font:16px inherit;font-family:inherit;background:#2c2c2e;color:#fff;border:0;border-radius:10px;padding:8px 10px}
+.sw{display:flex;align-items:center;justify-content:space-between;min-height:48px}
+.sw input{width:24px;height:24px;accent-color:var(--yel)}
+.acts{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.acts button{flex:1;min-width:140px}
+#rv{width:100%;max-height:58dvh;border-radius:14px;background:#000;display:block}
+#gate{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:30px;text-align:center;background:#000}
+#gate p{color:#bbb;margin:12px 0 20px;max-width:30em}
+</style>
+</head>
+<body>
+<video id="cam" autoplay muted playsinline></video>
+
+<div id="box">
+  <div id="scroll"><div id="txt"></div></div>
+  <div id="mark"></div>
+  <div id="hint">toque para rolar</div>
+</div>
+
+<div id="time" hidden>00:00</div>
+<div id="count" hidden></div>
+
+<div id="bar">
+  <div class="grp">
+    <button class="ic" id="bEdit" aria-label="Editar roteiro"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 10h14M5 14h10M5 18h7"/></svg></button>
+    <button class="ic" id="bSet" aria-label="Ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+  </div>
+  <button id="rec" aria-label="Gravar"><i></i></button>
+  <div class="grp r">
+    <button class="ic" id="bSlow" aria-label="Mais devagar"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <span id="spd">9</span>
+    <button class="ic" id="bFast" aria-label="Mais rápido"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+  </div>
+</div>
+
+<div id="edit" class="sheet full" hidden>
+  <div class="head"><h2>Roteiro</h2><button class="pri" id="bDone">Pronto</button></div>
+  <textarea id="ta" placeholder="Cole ou escreva o roteiro aqui"></textarea>
+  <div class="note" id="wc"></div>
+</div>
+
+<div id="set" class="sheet" hidden>
+  <div class="head"><h2>Ajustes</h2><button class="pri" id="bSetX">Fechar</button></div>
+  <label class="row">Velocidade<input type="range" id="iSpeed" min="1" max="30" step="1"><output id="oSpeed"></output></label>
+  <label class="row">Tamanho da letra<input type="range" id="iFs" min="18" max="80" step="1"><output id="oFs"></output></label>
+  <label class="row">Fundo da caixa<input type="range" id="iOp" min="0" max="90" step="5"><output id="oOp"></output></label>
+  <label class="row">Altura da caixa<input type="range" id="iH" min="18" max="75" step="1"><output id="oH"></output></label>
+  <label class="sw">Contagem de 3 s antes de gravar<input type="checkbox" id="iCd"></label>
+  <label class="sw">Qualidade
+    <select id="iRes"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K (se o iPhone deixar)</option></select>
+  </label>
+  <div class="note" id="info"></div>
+  <div class="acts"><button id="bTop">Voltar ao início do texto</button></div>
+</div>
+
+<div id="review" class="sheet full" hidden>
+  <div class="head"><h2>Tomada</h2><span class="note" id="rInfo" style="margin:0"></span></div>
+  <video id="rv" controls playsinline></video>
+  <div class="acts">
+    <button class="pri" id="bSave">Salvar no iPhone</button>
+    <button id="bDrop">Descartar e gravar outra</button>
+  </div>
+  <div class="note" id="rNote">Em "Salvar no iPhone", escolha <b>Salvar Vídeo</b> para ir para o app Fotos.</div>
+</div>
+
+<div id="gate">
+  <div>
+    <h2>Teleprompter</h2>
+    <p id="gMsg">Ativando a câmera frontal e o microfone…</p>
+    <button class="pri" id="bCam">Ativar câmera</button>
+  </div>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const root = document.documentElement, sc = $('scroll'), txt = $('txt'), cam = $('cam');
+
+const SAMPLE = "Cole aqui o seu roteiro no botão de linhas, embaixo à esquerda.\n\nToque no texto para começar ou pausar a rolagem. Arraste para voltar ou avançar.\n\nO menos e o mais, embaixo à direita, mudam a velocidade. Nos ajustes você muda o tamanho da letra, a transparência e a altura da caixa.\n\nDeixe a caixa pequena e perto da lente: assim seus olhos ficam quase na câmera.\n\nO botão vermelho grava. Ao parar, você salva o vídeo direto no app Fotos.";
+const S = {text: SAMPLE, speed: 9, fs: 34, op: 45, h: 36, cd: true, res: '1080'};
+try { Object.assign(S, JSON.parse(localStorage.getItem('tp') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('tp', JSON.stringify(S)); } catch (e) {} };
+
+const fmt = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+
+function apply() {
+  root.style.setProperty('--fs', S.fs + 'px');
+  root.style.setProperty('--op', S.op / 100);
+  root.style.setProperty('--h', S.h);
+  txt.textContent = S.text;
+  $('spd').textContent = S.speed;
+  $('iSpeed').value = S.speed; $('oSpeed').textContent = S.speed;
+  $('iFs').value = S.fs; $('oFs').textContent = S.fs;
+  $('iOp').value = S.op; $('oOp').textContent = S.op + '%';
+  $('iH').value = S.h; $('oH').textContent = S.h + '%';
+  $('iCd').checked = S.cd; $('iRes').value = S.res;
+  save();
+}
+
+/* ---------- rolagem ---------- */
+let playing = false, pos = 0, last = 0, touching = false;
+const pxPerSec = () => S.speed * S.fs * 0.1;
+function setPlay(p) {
+  playing = p;
+  pos = sc.scrollTop;
+  $('hint').hidden = p;
+  $('hint').textContent = recording ? 'pausado · toque para continuar' : 'toque para rolar';
+}
+let lastRaf = 0;
+function loop(t) { lastRaf = performance.now(); step(lastRaf); requestAnimationFrame(loop); }
+/* plano B: se a animação do navegador parar, um timer segue rolando */
+setInterval(() => { const n = performance.now(); if (n - lastRaf > 120) step(n); }, 33);
+function step(t) {
+  const dt = last ? Math.min((t - last) / 1000, 0.1) : 0;
+  last = t;
+  if (playing && !touching) {
+    const max = sc.scrollHeight - sc.clientHeight;
+    pos = Math.min(pos + pxPerSec() * dt, max);
+    sc.scrollTop = pos;
+    if (pos >= max) setPlay(false);
+  }
+}
+requestAnimationFrame(loop);
+sc.addEventListener('touchstart', () => { touching = true; }, {passive: true});
+sc.addEventListener('touchend', () => { touching = false; pos = sc.scrollTop; }, {passive: true});
+sc.addEventListener('scroll', () => { if (!playing || touching) pos = sc.scrollTop; }, {passive: true});
+sc.addEventListener('click', () => setPlay(!playing));
+const toTop = () => { sc.scrollTop = 0; pos = 0; };
+
+function bump(d) { S.speed = Math.min(30, Math.max(1, S.speed + d)); apply(); }
+$('bSlow').onclick = () => bump(-1);
+$('bFast').onclick = () => bump(1);
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA') return;
+  if (e.code === 'Space') { e.preventDefault(); setPlay(!playing); }
+  if (e.code === 'ArrowUp') bump(1);
+  if (e.code === 'ArrowDown') bump(-1);
+});
+
+/* ---------- câmera ---------- */
+let stream = null;
+const RES = {'720': [1280, 720], '1080': [1920, 1080], '2160': [3840, 2160]};
+const BITRATE = {'720': 6e6, '1080': 12e6, '2160': 35e6};
+async function startCam() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('gMsg').textContent = window.isSecureContext
+      ? 'Este navegador não dá acesso à câmera. Abra no Safari.'
+      : 'A câmera só funciona com o endereço em https://. Abra o link seguro do app.';
+    $('gate').hidden = false; return;
+  }
+  const [w, h] = RES[S.res];
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: 'user', width: {ideal: w}, height: {ideal: h}, frameRate: {ideal: 30}},
+      audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}
+    });
+    cam.srcObject = stream;
+    await cam.play().catch(() => {});
+    const s = stream.getVideoTracks()[0].getSettings();
+    $('info').textContent = 'Câmera: ' + (s.width || '?') + '×' + (s.height || '?') + ' · ' + Math.round(s.frameRate || 30) + ' fps · ' + (mime || 'formato padrão');
+    $('gate').hidden = true;
+  } catch (e) {
+    $('gMsg').textContent = e.name === 'NotAllowedError'
+      ? 'A câmera ou o microfone foi bloqueado. No iPhone: Ajustes › Safari › Câmera e Microfone › Permitir. Depois toque abaixo.'
+      : 'Não consegui abrir a câmera (' + e.name + '). Toque para tentar de novo.';
+    $('gate').hidden = false;
+  }
+}
+$('bCam').onclick = startCam;
+
+/* manter a tela acesa */
+let lock = null;
+async function keepAwake() {
+  try { if (!lock && navigator.wakeLock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {}
+}
+document.addEventListener('click', keepAwake, true);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { if (recording) stopRec(); setPlay(false); }
+  else { keepAwake(); if (!stream || stream.getVideoTracks().some(t => t.readyState === 'ended')) startCam(); }
+});
+
+/* ---------- gravação ---------- */
+const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+const mime = window.MediaRecorder ? (TYPES.find(t => MediaRecorder.isTypeSupported(t)) || '') : '';
+let rec = null, chunks = [], t0 = 0, tick = 0, recording = false, blob = null, url = '', saved = false, takeName = '';
+
+function countdown(n) {
+  return new Promise(res => {
+    const c = $('count'); c.hidden = false; c.textContent = n;
+    const id = setInterval(() => {
+      n--;
+      if (n <= 0) { clearInterval(id); c.hidden = true; res(); } else c.textContent = n;
+    }, 1000);
+  });
+}
+
+async function startRec() {
+  if (!stream || !window.MediaRecorder) { $('gMsg').textContent = 'Gravação indisponível neste navegador.'; $('gate').hidden = false; return; }
+  $('rec').disabled = true;
+  setPlay(false);
+  if (sc.scrollTop >= sc.scrollHeight - sc.clientHeight - 2) toTop();
+  if (S.cd) await countdown(3);
+  chunks = [];
+  const opt = {videoBitsPerSecond: BITRATE[S.res], audioBitsPerSecond: 192000};
+  if (mime) opt.mimeType = mime;
+  try { rec = new MediaRecorder(stream, opt); }
+  catch (e) { rec = new MediaRecorder(stream); }
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = finish;
+  rec.start(1000);
+  recording = true;
+  t0 = Date.now();
+  $('time').hidden = false; $('time').textContent = '00:00';
+  tick = setInterval(() => { $('time').textContent = fmt((Date.now() - t0) / 1000); }, 250);
+  $('rec').classList.add('on'); $('rec').setAttribute('aria-label', 'Parar');
+  $('rec').disabled = false;
+  $('bEdit').disabled = $('bSet').disabled = true;
+  setPlay(true);
+  keepAwake();
+}
+
+function stopRec() {
+  if (!recording) return;
+  recording = false;
+  clearInterval(tick);
+  setPlay(false);
+  $('time').hidden = true;
+  $('rec').classList.remove('on'); $('rec').setAttribute('aria-label', 'Gravar');
+  $('bEdit').disabled = $('bSet').disabled = false;
+  takeSecs = (Date.now() - t0) / 1000;
+  try { rec.stop(); } catch (e) {}
+}
+let takeSecs = 0;
+
+function finish() {
+  const type = (rec && rec.mimeType) || mime || 'video/mp4';
+  blob = new Blob(chunks, {type});
+  chunks = [];
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(blob);
+  saved = false;
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  takeName = 'take-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+  $('rv').src = url;
+  $('rInfo').textContent = fmt(takeSecs) + ' · ' + (blob.size / 1048576).toFixed(0) + ' MB · ' + (type.includes('mp4') ? 'MP4' : 'WebM');
+  $('bDrop').textContent = 'Descartar e gravar outra';
+  $('bSave').textContent = 'Salvar no iPhone';
+  $('review').hidden = false;
+}
+
+$('rec').onclick = () => recording ? stopRec() : startRec();
+
+function fileOf() {
+  const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+  return new File([blob], takeName + '.' + ext, {type: blob.type.split(';')[0]});
+}
+$('bSave').onclick = async () => {
+  const f = fileOf();
+  if (navigator.canShare && navigator.canShare({files: [f]})) {
+    try { await navigator.share({files: [f]}); saved = true; $('bSave').textContent = 'Salvar de novo'; $('bDrop').textContent = 'Gravar outra'; return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+  saved = true; $('bDrop').textContent = 'Gravar outra';
+};
+$('bDrop').onclick = () => {
+  if (!saved && $('bDrop').dataset.sure !== '1') {
+    $('bDrop').dataset.sure = '1';
+    $('bDrop').textContent = 'Ainda não salvou. Toque de novo para descartar';
+    return;
+  }
+  $('bDrop').dataset.sure = '';
+  $('rv').pause(); $('rv').removeAttribute('src'); $('rv').load();
+  URL.revokeObjectURL(url); url = ''; blob = null;
+  $('review').hidden = true;
+};
+
+/* ---------- roteiro ---------- */
+function wordCount() {
+  const n = ($('ta').value.match(/\S+/g) || []).length;
+  $('wc').textContent = n + ' palavras · cerca de ' + fmt(n / 150 * 60) + ' falando';
+}
+$('bEdit').onclick = () => { $('ta').value = S.text; wordCount(); $('edit').hidden = false; };
+$('ta').addEventListener('input', wordCount);
+$('bDone').onclick = () => { S.text = $('ta').value.trim() || SAMPLE; apply(); toTop(); $('edit').hidden = true; };
+
+/* ---------- ajustes ---------- */
+$('bSet').onclick = () => { $('set').hidden = false; };
+$('bSetX').onclick = () => { $('set').hidden = true; };
+const bind = (id, key) => $(id).addEventListener('input', e => { S[key] = +e.target.value; apply(); });
+bind('iSpeed', 'speed'); bind('iFs', 'fs'); bind('iOp', 'op'); bind('iH', 'h');
+$('iCd').addEventListener('change', e => { S.cd = e.target.checked; apply(); });
+$('iRes').addEventListener('change', e => { S.res = e.target.value; apply(); startCam(); });
+$('bTop').onclick = () => { toTop(); setPlay(false); $('set').hidden = true; };
+
+apply();
+setPlay(false);
+startCam();
+}
+</script>
+</body>
+</html>
