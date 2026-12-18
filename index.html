@@ -141,8 +141,13 @@ select{font:16px inherit;font-family:inherit;background:#2c2c2e;color:#fff;borde
     <li>Abra a Câmera do iPhone, comece a gravar e dê play na janela. O botão de 15 s volta o texto.</li>
   </ol>
   <label class="row">Letra na janela<input type="range" id="iPfs" min="28" max="90" step="1"><output id="oPfs"></output></label>
-  <label class="sw">Formato da janela
-    <select id="iPar"><option value="w">Larga</option><option value="t">Alta</option></select>
+  <label class="sw">Como vai segurar o iPhone
+    <select id="iPar">
+      <option value="L">Deitado, câmera à esquerda</option>
+      <option value="R">Deitado, câmera à direita</option>
+      <option value="w">Em pé, janela larga</option>
+      <option value="t">Em pé, janela alta</option>
+    </select>
   </label>
   <div class="note">Usa o roteiro e a velocidade do teleprompter (velocidade <span id="pSpd"></span>). Mudou algum dos dois? Gere de novo.</div>
   <div class="acts"><button class="pri" id="bGen">Gerar vídeo do roteiro</button></div>
@@ -176,7 +181,7 @@ const $ = id => document.getElementById(id);
 const root = document.documentElement, sc = $('scroll'), txt = $('txt'), cam = $('cam');
 
 const SAMPLE = "Cole aqui o seu roteiro no botão de linhas, embaixo à esquerda.\n\nToque no texto para começar ou pausar a rolagem. Arraste para voltar ou avançar.\n\nO menos e o mais, embaixo à direita, mudam a velocidade. Nos ajustes você muda o tamanho da letra, a transparência e a altura da caixa.\n\nDeixe a caixa pequena e perto da lente: assim seus olhos ficam quase na câmera.\n\nO botão vermelho grava. Ao parar, você salva o vídeo direto no app Fotos.";
-const S = {text: SAMPLE, speed: 9, fs: 34, op: 45, h: 36, hL: 50, w: 60, pos: 'cam', cd: true, res: '1080', pfs: 46, par: 'w'};
+const S = {text: SAMPLE, speed: 9, fs: 34, op: 45, h: 36, hL: 50, w: 60, pos: 'cam', cd: true, res: '1080', pfs: 46, par: 'L'};
 try { Object.assign(S, JSON.parse(localStorage.getItem('tp') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('tp', JSON.stringify(S)); } catch (e) {} };
 
@@ -431,6 +436,7 @@ function pipUi() {
 $('bPip').onclick = () => {
   $('set').hidden = true; setPlay(false);
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; cam.srcObject = null; }
+  if (isLand()) { S.par = camSide() === 'camR' ? 'R' : 'L'; save(); }
   pipUi(); pipNote('');
   $('pip').hidden = false;
 };
@@ -470,8 +476,11 @@ async function generate() {
   $('pbar').firstElementChild.style.width = '0'; $('pTxt').textContent = 'Preparando…'; pipNote('');
   try {
     await loadMuxer();
+    /* W×H: o texto como você lê. Deitado: o vídeo sai girado 90°, porque a Câmera do iPhone não gira a tela */
+    const rot = S.par === 'L' ? 1 : S.par === 'R' ? -1 : 0;
     const [W, H] = S.par === 't' ? [540, 810] : [960, 540];
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const [CW, CH] = rot ? [H, W] : [W, H];
+    const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
     const ctx = cv.getContext('2d');
     const fs = S.pfs, lh = Math.round(fs * 1.28), FPS = 30, LEAD = 5, TAIL = 2;
     const font = '700 ' + fs + 'px -apple-system, "Segoe UI", system-ui, sans-serif';
@@ -488,10 +497,10 @@ async function generate() {
     }
     if (!codec) throw new Error('codificador H.264 indisponível');
 
-    const muxer = new Mp4Muxer.Muxer({target: new Mp4Muxer.ArrayBufferTarget(), video: {codec: 'avc', width: W, height: H, frameRate: FPS}, fastStart: 'in-memory'});
+    const muxer = new Mp4Muxer.Muxer({target: new Mp4Muxer.ArrayBufferTarget(), video: {codec: 'avc', width: CW, height: CH, frameRate: FPS}, fastStart: 'in-memory'});
     let encErr = null;
     const enc = new VideoEncoder({output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => { encErr = e; }});
-    enc.configure({codec, width: W, height: H, bitrate: 1200000, framerate: FPS, avc: {format: 'avc'}});
+    enc.configure({codec, width: CW, height: CH, bitrate: 1200000, framerate: FPS, avc: {format: 'avc'}});
 
     const topFade = ctx.createLinearGradient(0, 0, 0, H * 0.2);
     topFade.addColorStop(0, 'rgba(0,0,0,1)'); topFade.addColorStop(1, 'rgba(0,0,0,0)');
@@ -499,7 +508,10 @@ async function generate() {
     botFade.addColorStop(0, 'rgba(0,0,0,0)'); botFade.addColorStop(1, 'rgba(0,0,0,1)');
 
     const draw = t => {
-      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, CW, CH);
+      if (rot === 1) ctx.setTransform(0, 1, -1, 0, CW, 0);   /* gira 90° no sentido horário */
+      if (rot === -1) ctx.setTransform(0, -1, 1, 0, 0, CH);  /* gira 90° no sentido anti-horário */
       const y0 = readY - Math.max(0, t - LEAD) * v;
       ctx.font = font; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const first = Math.max(0, Math.floor((-lh - y0) / lh));
@@ -540,7 +552,7 @@ async function generate() {
     pipKey = key;
     const pv = $('pv'); pv.src = pipUrl; pv.hidden = false; pv.load();
     $('pbar').firstElementChild.style.width = '100%';
-    $('pTxt').textContent = 'Pronto: ' + fmt(dur) + ' de texto.';
+    $('pTxt').textContent = 'Pronto: ' + fmt(dur) + ' de texto.' + (rot ? ' Aqui ele aparece de lado; com o iPhone deitado fica certo.' : '');
     $('bOpen').hidden = false;
   } catch (e) {
     $('prog').hidden = true;
