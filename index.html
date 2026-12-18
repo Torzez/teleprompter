@@ -74,6 +74,12 @@ select{font:16px inherit;font-family:inherit;background:#2c2c2e;color:#fff;borde
 .acts{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
 .acts button{flex:1;min-width:140px}
 #rv{width:100%;max-height:58dvh;border-radius:14px;background:#000;display:block}
+.steps{padding-left:1.3em;color:#ddd;margin-bottom:8px}
+.steps li{margin:4px 0}
+#pbar{height:8px;border-radius:4px;background:#333;overflow:hidden;margin-top:14px}
+#pbar i{display:block;height:100%;width:0;background:var(--yel)}
+#pv{display:block;width:100%;max-height:34dvh;object-fit:contain;background:#000;border-radius:12px;margin-top:14px}
+#pv[hidden]{display:none}
 #gate{position:fixed;inset:0;z-index:9;display:grid;place-items:center;padding:30px;text-align:center;background:#000}
 #gate p{color:#bbb;margin:12px 0 20px;max-width:30em}
 </style>
@@ -124,7 +130,26 @@ select{font:16px inherit;font-family:inherit;background:#2c2c2e;color:#fff;borde
     <select id="iRes"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K (se o iPhone deixar)</option></select>
   </label>
   <div class="note" id="info"></div>
-  <div class="acts"><button id="bTop">Voltar ao início do texto</button></div>
+  <div class="acts"><button id="bTop">Voltar ao início do texto</button><button id="bPip">Janela flutuante (por cima da Câmera)</button></div>
+</div>
+
+<div id="pip" class="sheet full" hidden>
+  <div class="head"><h2>Janela flutuante</h2><button class="pri" id="bPipX">Fechar</button></div>
+  <ol class="steps">
+    <li>Gere o vídeo do roteiro (uma vez por roteiro).</li>
+    <li>Toque em <b>Abrir janela flutuante</b> e pause na própria janela.</li>
+    <li>Abra a Câmera do iPhone, comece a gravar e dê play na janela. O botão de 15 s volta o texto.</li>
+  </ol>
+  <label class="row">Letra na janela<input type="range" id="iPfs" min="28" max="90" step="1"><output id="oPfs"></output></label>
+  <label class="sw">Formato da janela
+    <select id="iPar"><option value="w">Larga</option><option value="t">Alta</option></select>
+  </label>
+  <div class="note">Usa o roteiro e a velocidade do teleprompter (velocidade <span id="pSpd"></span>). Mudou algum dos dois? Gere de novo.</div>
+  <div class="acts"><button class="pri" id="bGen">Gerar vídeo do roteiro</button></div>
+  <div id="prog" hidden><div id="pbar"><i></i></div><div class="note" id="pTxt"></div></div>
+  <video id="pv" playsinline muted hidden></video>
+  <div class="acts"><button class="pri" id="bOpen" hidden>Abrir janela flutuante</button></div>
+  <div class="note" id="pNote"></div>
 </div>
 
 <div id="review" class="sheet full" hidden>
@@ -151,7 +176,7 @@ const $ = id => document.getElementById(id);
 const root = document.documentElement, sc = $('scroll'), txt = $('txt'), cam = $('cam');
 
 const SAMPLE = "Cole aqui o seu roteiro no botão de linhas, embaixo à esquerda.\n\nToque no texto para começar ou pausar a rolagem. Arraste para voltar ou avançar.\n\nO menos e o mais, embaixo à direita, mudam a velocidade. Nos ajustes você muda o tamanho da letra, a transparência e a altura da caixa.\n\nDeixe a caixa pequena e perto da lente: assim seus olhos ficam quase na câmera.\n\nO botão vermelho grava. Ao parar, você salva o vídeo direto no app Fotos.";
-const S = {text: SAMPLE, speed: 9, fs: 34, op: 45, h: 36, hL: 50, w: 60, pos: 'cam', cd: true, res: '1080'};
+const S = {text: SAMPLE, speed: 9, fs: 34, op: 45, h: 36, hL: 50, w: 60, pos: 'cam', cd: true, res: '1080', pfs: 46, par: 'w'};
 try { Object.assign(S, JSON.parse(localStorage.getItem('tp') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('tp', JSON.stringify(S)); } catch (e) {} };
 
@@ -276,7 +301,7 @@ async function keepAwake() {
 document.addEventListener('click', keepAwake, true);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { if (recording) stopRec(); setPlay(false); }
-  else { keepAwake(); if (!stream || stream.getVideoTracks().some(t => t.readyState === 'ended')) startCam(); }
+  else { keepAwake(); if ($('pip').hidden && (!stream || stream.getVideoTracks().some(t => t.readyState === 'ended'))) startCam(); }
 });
 
 /* ---------- gravação ---------- */
@@ -395,6 +420,152 @@ $('iPos').addEventListener('change', e => { S.pos = e.target.value; apply(); });
 $('iCd').addEventListener('change', e => { S.cd = e.target.checked; apply(); });
 $('iRes').addEventListener('change', e => { S.res = e.target.value; apply(); startCam(); });
 $('bTop').onclick = () => { toTop(); setPlay(false); $('set').hidden = true; };
+
+/* ---------- janela flutuante (PiP): o roteiro vira um vídeo de texto rolando ---------- */
+let pipUrl = '', pipKey = '';
+const pipNote = t => { $('pNote').textContent = t; };
+function pipUi() {
+  $('iPfs').value = S.pfs; $('oPfs').textContent = S.pfs;
+  $('iPar').value = S.par; $('pSpd').textContent = S.speed;
+}
+$('bPip').onclick = () => {
+  $('set').hidden = true; setPlay(false);
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; cam.srcObject = null; }
+  pipUi(); pipNote('');
+  $('pip').hidden = false;
+};
+$('bPipX').onclick = () => { $('pv').pause(); $('pip').hidden = true; startCam(); };
+$('iPfs').addEventListener('input', e => { S.pfs = +e.target.value; $('oPfs').textContent = S.pfs; save(); });
+$('iPar').addEventListener('change', e => { S.par = e.target.value; save(); });
+
+function loadMuxer() {
+  if (window.Mp4Muxer) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';
+    s.onload = res; s.onerror = () => rej(new Error('sem internet para baixar o gerador'));
+    document.head.appendChild(s);
+  });
+}
+function wrapLines(ctx, text, maxW) {
+  const out = [];
+  for (const para of text.split('\n')) {
+    if (!para.trim()) { out.push(''); continue; }
+    let line = '';
+    for (const w of para.split(/\s+/).filter(Boolean)) {
+      const t = line ? line + ' ' + w : w;
+      if (line && ctx.measureText(t).width > maxW) { out.push(line); line = w; } else line = t;
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+const tick0 = () => new Promise(r => setTimeout(r, 0));
+
+async function generate() {
+  if (!window.VideoEncoder || !window.VideoFrame) { pipNote('Este iPhone não consegue gerar o vídeo aqui. Precisa do iOS 16.4 ou mais novo.'); return; }
+  const key = [S.text, S.speed, S.pfs, S.par].join('|');
+  if (key === pipKey && pipUrl) { pipNote('O vídeo já está gerado com este roteiro.'); return; }
+  $('bGen').disabled = true; $('bOpen').hidden = true; $('prog').hidden = false;
+  $('pbar').firstElementChild.style.width = '0'; $('pTxt').textContent = 'Preparando…'; pipNote('');
+  try {
+    await loadMuxer();
+    const [W, H] = S.par === 't' ? [540, 810] : [960, 540];
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    const fs = S.pfs, lh = Math.round(fs * 1.28), FPS = 30, LEAD = 5, TAIL = 2;
+    const font = '700 ' + fs + 'px -apple-system, "Segoe UI", system-ui, sans-serif';
+    ctx.font = font;
+    const lines = wrapLines(ctx, S.text, W * 0.86);
+    const readY = Math.round(H * 0.33);
+    const v = S.speed * fs * 0.1;
+    const dur = LEAD + (lines.length * lh) / v + TAIL;
+    const N = Math.ceil(dur * FPS);
+
+    let codec = '';
+    for (const c of ['avc1.42001f', 'avc1.4d001f', 'avc1.640028', 'avc1.42002a']) {
+      try { if ((await VideoEncoder.isConfigSupported({codec: c, width: W, height: H})).supported) { codec = c; break; } } catch (e) {}
+    }
+    if (!codec) throw new Error('codificador H.264 indisponível');
+
+    const muxer = new Mp4Muxer.Muxer({target: new Mp4Muxer.ArrayBufferTarget(), video: {codec: 'avc', width: W, height: H, frameRate: FPS}, fastStart: 'in-memory'});
+    let encErr = null;
+    const enc = new VideoEncoder({output: (ch, meta) => muxer.addVideoChunk(ch, meta), error: e => { encErr = e; }});
+    enc.configure({codec, width: W, height: H, bitrate: 1200000, framerate: FPS, avc: {format: 'avc'}});
+
+    const topFade = ctx.createLinearGradient(0, 0, 0, H * 0.2);
+    topFade.addColorStop(0, 'rgba(0,0,0,1)'); topFade.addColorStop(1, 'rgba(0,0,0,0)');
+    const botFade = ctx.createLinearGradient(0, H * 0.8, 0, H);
+    botFade.addColorStop(0, 'rgba(0,0,0,0)'); botFade.addColorStop(1, 'rgba(0,0,0,1)');
+
+    const draw = t => {
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      const y0 = readY - Math.max(0, t - LEAD) * v;
+      ctx.font = font; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const first = Math.max(0, Math.floor((-lh - y0) / lh));
+      for (let i = first; i < lines.length; i++) {
+        const y = y0 + i * lh;
+        if (y > H + lh) break;
+        if (lines[i]) ctx.fillText(lines[i], W / 2, y);
+      }
+      ctx.fillStyle = topFade; ctx.fillRect(0, 0, W, H * 0.2);
+      ctx.fillStyle = botFade; ctx.fillRect(0, H * 0.8, W, H * 0.2);
+      ctx.fillStyle = '#ffd84a';
+      ctx.beginPath(); ctx.moveTo(8, readY - 12); ctx.lineTo(24, readY); ctx.lineTo(8, readY + 12); ctx.fill();
+      if (t < LEAD) {
+        ctx.font = '600 24px -apple-system, "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = '#aaa'; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+        ctx.fillText('começa em ' + Math.ceil(LEAD - t), W - 16, H - 16);
+      }
+    };
+
+    for (let i = 0; i < N; i++) {
+      if (encErr) throw encErr;
+      draw(i / FPS);
+      const f = new VideoFrame(cv, {timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS)});
+      enc.encode(f, {keyFrame: i % (FPS * 2) === 0});
+      f.close();
+      while (enc.encodeQueueSize > 6) await tick0();
+      if (i % 30 === 0) {
+        $('pbar').firstElementChild.style.width = (i / N * 100).toFixed(1) + '%';
+        $('pTxt').textContent = 'Gerando… ' + Math.round(i / N * 100) + '%';
+        await tick0();
+      }
+    }
+    await enc.flush(); enc.close();
+    if (encErr) throw encErr;
+    muxer.finalize();
+    if (pipUrl) URL.revokeObjectURL(pipUrl);
+    pipUrl = URL.createObjectURL(new Blob([muxer.target.buffer], {type: 'video/mp4'}));
+    pipKey = key;
+    const pv = $('pv'); pv.src = pipUrl; pv.hidden = false; pv.load();
+    $('pbar').firstElementChild.style.width = '100%';
+    $('pTxt').textContent = 'Pronto: ' + fmt(dur) + ' de texto.';
+    $('bOpen').hidden = false;
+  } catch (e) {
+    $('prog').hidden = true;
+    pipNote('Não consegui gerar o vídeo (' + (e.message || e.name) + ').');
+  } finally {
+    $('bGen').disabled = false;
+  }
+}
+$('bGen').onclick = generate;
+
+$('bOpen').onclick = () => {
+  const pv = $('pv');
+  pv.play().catch(() => {});
+  try {
+    if (pv.webkitSupportsPresentationMode && pv.webkitSupportsPresentationMode('picture-in-picture')) {
+      pv.webkitSetPresentationMode('picture-in-picture');
+    } else if (document.pictureInPictureEnabled && pv.requestPictureInPicture) {
+      pv.requestPictureInPicture().catch(e => pipNote('A janela flutuante não abriu (' + e.message + ').'));
+    } else {
+      pipNote('Este navegador não abre janela flutuante. Use o Safari do iPhone.');
+      return;
+    }
+    pipNote('Janela aberta. Agora vá para a Câmera do iPhone.');
+  } catch (e) { pipNote('A janela flutuante não abriu (' + e.message + ').'); }
+};
 
 apply();
 setPlay(false);
