@@ -24,6 +24,22 @@ html,body{height:100%;background:#000;color:#fff;font:16px/1.4 -apple-system,Bli
 #mark{position:absolute;left:0;top:30%;border:9px solid transparent;border-left:12px solid var(--yel);border-right:0;transform:translateY(-50%);pointer-events:none}
 #hint{position:absolute;right:10px;bottom:8px;font-size:13px;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:999px;pointer-events:none}
 
+/* horizontal: caixa mais estreita, encostada no lado da câmera */
+@media (orientation:landscape){
+  #box{left:50%;right:auto;width:min(var(--w) * 1vw,900px);transform:translateX(-50%)}
+  body.camL #box{left:calc(env(safe-area-inset-left) + 10px);transform:none}
+  body.camR #box{left:auto;right:calc(env(safe-area-inset-right) + 10px);transform:none}
+  body.mid #box{left:50%;right:auto;transform:translateX(-50%)}
+  #bar{padding-left:calc(env(safe-area-inset-left) + 14px);padding-right:calc(env(safe-area-inset-right) + 14px);padding-top:8px;padding-bottom:calc(var(--bot) + 8px)}
+  #time{bottom:calc(var(--bot) + 92px)}
+  .sheet:not(.full){top:0;left:auto;right:0;width:min(440px,52vw);max-height:none;border-radius:22px 0 0 22px;padding-top:calc(var(--top) + 14px);padding-right:calc(env(safe-area-inset-right) + 18px)}
+  body.camR .sheet:not(.full){right:auto;left:0;border-radius:0 22px 22px 0;padding-right:18px;padding-left:calc(env(safe-area-inset-left) + 18px)}
+  .sheet .row{grid-template-columns:7em minmax(0,1fr) 3em}
+  .sheet.full{padding-left:calc(env(safe-area-inset-left) + 18px);padding-right:calc(env(safe-area-inset-right) + 18px)}
+}
+.sheet .lonly{display:none}
+@media (orientation:landscape){.sheet .lonly{display:grid}}
+
 /* barra de baixo */
 #bar{position:fixed;left:0;right:0;bottom:0;padding:14px 14px calc(var(--bot) + 14px);display:flex;align-items:center;justify-content:space-between;gap:8px;background:linear-gradient(transparent,rgba(0,0,0,.55))}
 .grp{display:flex;align-items:center;gap:8px;flex:1}
@@ -98,7 +114,11 @@ select{font:16px inherit;font-family:inherit;background:#2c2c2e;color:#fff;borde
   <label class="row">Velocidade<input type="range" id="iSpeed" min="1" max="30" step="1"><output id="oSpeed"></output></label>
   <label class="row">Tamanho da letra<input type="range" id="iFs" min="18" max="80" step="1"><output id="oFs"></output></label>
   <label class="row">Fundo da caixa<input type="range" id="iOp" min="0" max="90" step="5"><output id="oOp"></output></label>
-  <label class="row">Altura da caixa<input type="range" id="iH" min="18" max="75" step="1"><output id="oH"></output></label>
+  <label class="row">Altura da caixa<input type="range" id="iH" min="18" max="85" step="1"><output id="oH"></output></label>
+  <label class="row lonly">Largura da caixa<input type="range" id="iW" min="30" max="95" step="1"><output id="oW"></output></label>
+  <label class="row lonly">Posição da caixa
+    <select id="iPos" style="grid-column:span 2"><option value="cam">Do lado da câmera</option><option value="mid">No centro</option></select>
+  </label>
   <label class="sw">Contagem de 3 s antes de gravar<input type="checkbox" id="iCd"></label>
   <label class="sw">Qualidade
     <select id="iRes"><option value="720">720p</option><option value="1080">1080p</option><option value="2160">4K (se o iPhone deixar)</option></select>
@@ -131,22 +151,46 @@ const $ = id => document.getElementById(id);
 const root = document.documentElement, sc = $('scroll'), txt = $('txt'), cam = $('cam');
 
 const SAMPLE = "Cole aqui o seu roteiro no botão de linhas, embaixo à esquerda.\n\nToque no texto para começar ou pausar a rolagem. Arraste para voltar ou avançar.\n\nO menos e o mais, embaixo à direita, mudam a velocidade. Nos ajustes você muda o tamanho da letra, a transparência e a altura da caixa.\n\nDeixe a caixa pequena e perto da lente: assim seus olhos ficam quase na câmera.\n\nO botão vermelho grava. Ao parar, você salva o vídeo direto no app Fotos.";
-const S = {text: SAMPLE, speed: 9, fs: 34, op: 45, h: 36, cd: true, res: '1080'};
+const S = {text: SAMPLE, speed: 9, fs: 34, op: 45, h: 36, hL: 50, w: 60, pos: 'cam', cd: true, res: '1080'};
 try { Object.assign(S, JSON.parse(localStorage.getItem('tp') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('tp', JSON.stringify(S)); } catch (e) {} };
 
 const fmt = s => { s = Math.max(0, Math.round(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 
+/* horizontal ou vertical; e de que lado está a câmera frontal */
+const landMQ = matchMedia('(orientation: landscape)');
+const isLand = () => landMQ.matches;
+const hKey = () => isLand() ? 'hL' : 'h';
+function camSide() {
+  let a = typeof window.orientation === 'number' ? window.orientation : (screen.orientation ? screen.orientation.angle : 0);
+  if (a === 270) a = -90;
+  return a === 90 ? 'camL' : a === -90 ? 'camR' : '';
+}
+function layout() {
+  document.body.classList.remove('camL', 'camR', 'mid');
+  if (isLand()) {
+    const side = S.pos === 'cam' ? camSide() : '';
+    document.body.classList.add(side || 'mid');
+  }
+  root.style.setProperty('--h', S[hKey()]);
+  $('iH').value = S[hKey()]; $('oH').textContent = S[hKey()] + '%';
+}
+landMQ.addEventListener ? landMQ.addEventListener('change', layout) : landMQ.addListener(layout);
+addEventListener('orientationchange', () => setTimeout(layout, 50));
+addEventListener('resize', layout);
+
 function apply() {
   root.style.setProperty('--fs', S.fs + 'px');
   root.style.setProperty('--op', S.op / 100);
-  root.style.setProperty('--h', S.h);
+  root.style.setProperty('--w', S.w);
+  $('iW').value = S.w; $('oW').textContent = S.w + '%';
+  $('iPos').value = S.pos;
+  layout();
   txt.textContent = S.text;
   $('spd').textContent = S.speed;
   $('iSpeed').value = S.speed; $('oSpeed').textContent = S.speed;
   $('iFs').value = S.fs; $('oFs').textContent = S.fs;
   $('iOp').value = S.op; $('oOp').textContent = S.op + '%';
-  $('iH').value = S.h; $('oH').textContent = S.h + '%';
   $('iCd').checked = S.cd; $('iRes').value = S.res;
   save();
 }
@@ -345,7 +389,9 @@ $('bDone').onclick = () => { S.text = $('ta').value.trim() || SAMPLE; apply(); t
 $('bSet').onclick = () => { $('set').hidden = false; };
 $('bSetX').onclick = () => { $('set').hidden = true; };
 const bind = (id, key) => $(id).addEventListener('input', e => { S[key] = +e.target.value; apply(); });
-bind('iSpeed', 'speed'); bind('iFs', 'fs'); bind('iOp', 'op'); bind('iH', 'h');
+bind('iSpeed', 'speed'); bind('iFs', 'fs'); bind('iOp', 'op'); bind('iW', 'w');
+$('iH').addEventListener('input', e => { S[hKey()] = +e.target.value; apply(); });
+$('iPos').addEventListener('change', e => { S.pos = e.target.value; apply(); });
 $('iCd').addEventListener('change', e => { S.cd = e.target.checked; apply(); });
 $('iRes').addEventListener('change', e => { S.res = e.target.value; apply(); startCam(); });
 $('bTop').onclick = () => { toTop(); setPlay(false); $('set').hidden = true; };
